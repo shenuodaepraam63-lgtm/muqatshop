@@ -11,7 +11,7 @@ function makeMerchantRefNum() { return `${Date.now()}${randomInt(10, 100)}`; }
 export async function POST(req: NextRequest) {
   try {
     if (process.env.FAWRY_REFERENCE_ENABLED !== "true") return fail("الدفع بفوري غير مفعّل حاليًا", 503);
-    const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+    const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     if (!token) return fail("يجب تسجيل الدخول", 401);
     const admin = getSupabaseServiceClient();
     const { data: { user }, error: authError } = await admin.auth.getUser(token);
