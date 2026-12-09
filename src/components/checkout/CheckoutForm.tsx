@@ -70,6 +70,8 @@ export function CheckoutForm() {
   const [loadingAddresses, setLoadingAddresses] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const fawryEnabled = process.env.NEXT_PUBLIC_FAWRY_REFERENCE_ENABLED === "true";
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<"cod" | "fawry_reference">("cod");
   const [error, setError] = useState("");
   const [authReady, setAuthReady] = useState(false);
   const [canCheckout, setCanCheckout] = useState(false);
@@ -270,7 +272,7 @@ export function CheckoutForm() {
         return;
       }
 
-      const paymentMethod = requiresPrepaid ? "prepaid_whatsapp" : "cod";
+      const paymentMethod = requiresPrepaid ? "prepaid_whatsapp" : selectedPaymentMethod;
 
       const payload = {
         fullName: fullName.trim(),
@@ -311,6 +313,7 @@ export function CheckoutForm() {
             ok?: boolean;
             error?: string;
             orderNumber?: string;
+            orderId?: string;
             duplicate?: boolean;
             total?: number;
             paymentMethod?: string;
@@ -321,6 +324,38 @@ export function CheckoutForm() {
         setError(data?.error || "حدث خطأ أثناء إرسال الطلب");
         submittingRef.current = false;
         setLoading(false);
+        return;
+      }
+
+      if (data.paymentMethod === "fawry_reference") {
+        if (!data.orderId) {
+          setError("تم إنشاء الطلب لكن لم يصل معرّف الدفع. تواصل مع خدمة العملاء.");
+          submittingRef.current = false;
+          return;
+        }
+        const paymentRes = await fetch("/api/payments/fawry/create", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ orderId: data.orderId }),
+        });
+        const paymentData = await paymentRes.json().catch(() => null) as
+          | { ok?: boolean; error?: string; referenceNumber?: string; expiresAt?: string }
+          | null;
+        if (!paymentRes.ok || !paymentData?.ok || !paymentData.referenceNumber) {
+          setError(paymentData?.error || "تم إنشاء الطلب لكن تعذر إصدار رقم فوري. طلبك محفوظ.");
+          submittingRef.current = false;
+          return;
+        }
+        if (refMerchantId && !selfMerchantId) clearMerchantRef();
+        notifyOrderWhatsApp(data.orderNumber);
+        clearCart();
+        const fawryQs = new URLSearchParams({ n: data.orderNumber, pay: "fawry", ref: paymentData.referenceNumber });
+        if (paymentData.expiresAt) fawryQs.set("expires", paymentData.expiresAt);
+        if (data.total != null) fawryQs.set("t", String(data.total));
+        router.push(`/order-success?${fawryQs.toString()}`);
         return;
       }
 
@@ -370,7 +405,9 @@ export function CheckoutForm() {
     ? "إرسال طلب المسوق"
     : requiresPrepaid
       ? "إرسال الطلب والتواصل على واتساب"
-      : "تأكيد الطلب وإرساله";
+      : selectedPaymentMethod === "fawry_reference"
+        ? "تأكيد الطلب والحصول على كود فوري"
+        : "تأكيد الطلب وإرساله";
 
   if (!authReady) {
     return (
@@ -447,7 +484,7 @@ export function CheckoutForm() {
           shippingFee={shipping}
         />
 
-        <PaymentMethodSelector requiresPrepaid={requiresPrepaid} />
+        <PaymentMethodSelector requiresPrepaid={requiresPrepaid} fawryEnabled={fawryEnabled} selectedMethod={selectedPaymentMethod} onMethodChange={setSelectedPaymentMethod} />
 
         <CouponSection
           code={couponCode}

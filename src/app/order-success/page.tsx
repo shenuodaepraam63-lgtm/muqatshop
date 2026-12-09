@@ -9,6 +9,9 @@ function SuccessContent() {
   const params = useSearchParams();
   const n = params.get("n");
   const prepaid = params.get("pay") === "prepaid";
+  const fawry = params.get("pay") === "fawry";
+  const reference = params.get("ref");
+  const expires = params.get("expires");
   const total = params.get("t");
 
   const waUrl =
@@ -26,7 +29,16 @@ function SuccessContent() {
       </div>
       <h1 className="text-2xl font-bold mb-2 text-[#14243A]">تم استلام طلبك</h1>
 
-      {prepaid ? (
+      {fawry ? (
+        <div className="mb-6 rounded-2xl border border-[#C8E9E4] bg-[#EFF8F6] px-4 py-4 text-right">
+          <p className="text-sm font-bold text-[#0f5c52]">ادفع باستخدام فوري</p>
+          <p className="mt-2 text-xs leading-6 text-[#168B7D]">استخدم الرقم المرجعي التالي في أي منفذ فوري قبل انتهاء صلاحيته.</p>
+          {reference && <p className="my-3 rounded-xl bg-white px-4 py-3 text-center font-mono text-2xl font-bold tracking-wider text-[#14243A]">{reference}</p>}
+          {total && <p className="text-sm font-semibold text-[#14243A]">المبلغ: {total} جنيه</p>}
+          {expires && <p className="mt-1 text-xs text-[#526174]">صالح حتى: {new Date(expires).toLocaleString("ar-EG")}</p>}
+          <p className="mt-2 text-[11px] leading-5 text-[#526174]">سيتم تحديث حالة الطلب بعد تأكيد فوري الإلكتروني للدفع.</p>
+        </div>
+      ) : prepaid ? (
         <div className="mb-6 rounded-2xl border border-[#C8E9E4] bg-[#EFF8F6] px-4 py-4 text-right">
           <p className="text-sm font-bold text-[#0f5c52]">
             مطلوب دفع مقدّم وتأكيد عبر واتساب

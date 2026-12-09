@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
     if (customerId) {
       const { data: recent } = await admin
         .from("orders")
-        .select("id, order_number, total, status, phone")
+        .select("id, order_number, total, status, phone, payment_method")
         .eq("customer_id", customerId)
         .eq("phone", phone)
         .gte("created_at", since)
@@ -150,6 +150,7 @@ export async function POST(req: NextRequest) {
           orderId: recent.id,
           total: recent.total,
           status: recent.status,
+          paymentMethod: recent.payment_method || "cod",
         });
       }
     }
@@ -234,10 +235,17 @@ export async function POST(req: NextRequest) {
       baseSubtotal += unitBase * qty;
     }
 
-    const paymentMethod =
-      hasPrepaidProduct || body.paymentMethod === "prepaid_whatsapp"
-        ? "prepaid_whatsapp"
-        : "cod";
+    const paymentMethod = hasPrepaidProduct
+      ? "prepaid_whatsapp"
+      : body.paymentMethod === "fawry_reference"
+        ? "fawry_reference"
+        : body.paymentMethod === "prepaid_whatsapp"
+          ? "prepaid_whatsapp"
+          : "cod";
+
+    if (paymentMethod === "fawry_reference" && process.env.FAWRY_REFERENCE_ENABLED !== "true") {
+      return bad("الدفع بفوري غير مفعّل حاليًا", 503);
+    }
 
     let discount = 0;
     let couponCode: string | null = null;
@@ -339,6 +347,8 @@ export async function POST(req: NextRequest) {
       status: "new",
       version: 1,
       payment_method: paymentMethod,
+      payment_status: paymentMethod === "fawry_reference" ? "pending" : paymentMethod === "prepaid_whatsapp" ? "pending_manual" : "not_required",
+      payment_provider: paymentMethod === "fawry_reference" ? "fawry" : null,
     };
 
     if (customerId) payload.customer_id = customerId;
@@ -361,12 +371,20 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
 
       if (insertError) {
-        if (
+        if (insertError.message?.includes("payment_status") || insertError.message?.includes("payment_provider")) {
+          delete payload.payment_status;
+          delete payload.payment_provider;
+          const retry = await admin.from("orders").insert(payload).select("id, order_number, total, status").maybeSingle();
+          if (retry.error) return bad(retry.error.message || "تعذر إنشاء الطلب", 500);
+          order = retry.data;
+        } else if (
           insertError.message?.includes("payment_method") ||
           insertError.message?.includes("version") ||
           insertError.code === "PGRST204"
         ) {
           delete payload.payment_method;
+          delete payload.payment_status;
+          delete payload.payment_provider;
           delete payload.version;
           const retry = await admin
             .from("orders")
